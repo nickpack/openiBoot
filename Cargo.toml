@@ -1,0 +1,64 @@
+[package]
+name = "openiboot"
+version = "0.3.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "OpeniBoot, rewritten in Rust"
+repository = "https://github.com/iDroid-Project/openiBoot"
+
+[lib]
+name = "openiboot"
+path = "src/lib.rs"
+
+[[bin]]
+name = "openiboot"
+path = "src/bin/openiboot.rs"
+
+[[bin]]
+name = "mk8900image"
+path = "src/bin/mk8900image.rs"
+
+[[bin]]
+name = "pcf"
+path = "src/bin/pcf.rs"
+
+[[bin]]
+name = "oif"
+path = "src/bin/oif.rs"
+
+[[bin]]
+name = "bin2c"
+path = "src/bin/bin2c.rs"
+
+# Bare-metal firmware image; only built for the *-none-openiboot targets.
+[[bin]]
+name = "openiboot-device"
+path = "src/bin/openiboot-device.rs"
+required-features = ["bare-metal"]
+
+[features]
+default = []
+# Target variants for the S5L8900 devices (MenuEnv vs InstallerEnv in the
+# original SConscripts). With neither (or both) selected the menu target is
+# built, matching the historical default OpeniBoot target.
+menu = []
+installer = []
+a4 = []
+iphone2g = []
+iphone3g = []
+ipod_touch_1g = []
+ipod_touch_2g = []
+iphone3gs = []
+iphone4 = []
+ipad_1g = []
+atv2g = []
+ipod_touch_4g = []
+bare-metal = []
+
+[profile.release]
+opt-level = 2
+lto = true
+panic = "abort"
+
+[profile.dev]
+panic = "unwind"

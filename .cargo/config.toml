@@ -1,0 +1,11 @@
+# Cargo configuration for the bare-metal device builds.
+#
+# Device builds need a nightly toolchain (build-std for the ARM bare targets
+# plus the `alloc_error_handler` feature) and the GNU ARM embedded toolchain.
+# Use the `./rust-boot` script, which passes these flags for you.
+
+[target.armv6-none-openiboot]
+rustflags = ["-C", "link-arg=-Ttargets/openiboot.ld"]
+
+[target.armv7a-none-openiboot]
+rustflags = ["-C", "link-arg=-Ttargets/openiboot.ld"]

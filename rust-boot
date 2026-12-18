@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+#
+# rust-boot — build flashable OpeniBoot images, replacing `scons <Device>`.
+#
+#   ./rust-boot iPhone2G
+#   ./rust-boot iPhone2G iPhone3G iPodTouch1G iPodTouch2G iPhone3GS \
+#       iPhone4 iPad1G aTV2G iPodTouch4G
+#   ./rust-boot all
+#
+# Device names match the original SCons targets; append `-Installer` for the
+# InstallerEnv variants of the S5L8900 devices. Artifacts land in `out/`:
+#
+#   out/<file-prefix>.elf   linked ELF image
+#   out/<file-prefix>.bin   mk8900image container (matches the old `.bin`)
+#   out/<file-prefix>.img3  signed-container image (S5L8900/8720 devices)
+#
+# Requirements:
+#   * rustup nightly toolchain with rust-src  (rustup toolchain install
+#     nightly --component rust-src)
+#   * the GNU ARM embedded toolchain (arm-none-eabi-gcc on PATH)
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+CARGO="${CARGO:-cargo +nightly}"
+NIGHTLY_FLAGS=(-Zbuild-std=core,alloc,panic_abort -Zjson-target-spec)
+MK8900=target/release/mk8900image
+ARM_CC=arm-none-eabi-gcc
+
+ARMV6=targets/armv6-none-openiboot.json
+ARMV7A=targets/armv7a-none-openiboot.json
+
+usage() {
+	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+	exit 1
+}
+
+# name|target-json|features|img3-template|file-prefix
+lookup() {
+	case "$1" in
+	iPhone2G)            echo "$ARMV6|iphone2g|template|iphone_2g_openiboot";;
+	iPhone2G-Installer)  echo "$ARMV6|iphone2g,installer|template|iphone_2g_installer";;
+	iPhone3G)            echo "$ARMV6|iphone3g|template-3g|iphone_3g_openiboot";;
+	iPhone3G-Installer)  echo "$ARMV6|iphone3g,installer|template-3g|iphone_3g_installer";;
+	iPodTouch1G)         echo "$ARMV6|ipod_touch_1g|template-ipt1g|ipt_1g_openiboot";;
+	iPodTouch1G-Installer) echo "$ARMV6|ipod_touch_1g,installer|template-ipt1g|ipt_1g_installer";;
+	iPodTouch2G)         echo "$ARMV6|ipod_touch_2g|template-ipt2g|ipt_2g_openiboot";;
+	iPhone3GS)           echo "$ARMV7A|iphone3gs|-|iphone_3gs_openiboot";;
+	iPhone4)             echo "$ARMV7A|iphone4|-|iphone_4_openiboot";;
+	iPad1G)              echo "$ARMV7A|ipad_1g|-|ipad_1g_openiboot";;
+	aTV2G)               echo "$ARMV7A|atv2g|-|atv_2g_openiboot";;
+	iPodTouch4G)         echo "$ARMV7A|ipod_touch_4g|-|ipt_4g_openiboot";;
+	*) return 1;;
+	esac
+}
+
+ALL=(iPhone2G iPhone2G-Installer iPhone3G iPhone3G-Installer \
+	iPodTouch1G iPodTouch1G-Installer iPodTouch2G \
+	iPhone3GS iPhone4 iPad1G aTV2G iPodTouch4G)
+
+[ $# -ge 1 ] || usage
+
+TARGETS=()
+for want in "$@"; do
+	if [ "$want" = all ]; then
+		TARGETS+=("${ALL[@]}")
+	else
+		TARGETS+=("$want")
+	fi
+done
+
+command -v "${ARM_CC}" >/dev/null || {
+	echo "error: $ARM_CC not found; install the GNU ARM embedded toolchain" >&2
+	exit 1
+}
+
+echo "==> building host mk8900image"
+cargo build --release --bin mk8900image --quiet
+
+mkdir -p out
+
+for device in "${TARGETS[@]}"; do
+	row="$(lookup "$device")" || {
+		echo "error: unknown device '$device' (try: ${ALL[*]}, all)" >&2
+		exit 1
+	}
+	IFS='|' read -r triple features template prefix <<<"$row"
+
+	echo "==> $device ($triple, features: bare-metal,$features)"
+	$CARGO build "${NIGHTLY_FLAGS[@]}" --release \
+		--target "$triple" --bin openiboot-device \
+		--features "$features,bare-metal"
+
+	triple_dir="$(basename "$triple" .json)"
+	elf="target/$triple_dir/release/openiboot-device"
+	[ -x "$elf" ] || { echo "error: build produced no $elf" >&2; exit 1; }
+	cp "$elf" "out/$prefix.elf"
+
+	"$MK8900" "out/$prefix.elf" "out/$prefix.bin"
+	if [ "$template" != - ]; then
+		"$MK8900" "out/$prefix.elf" "out/$prefix.img3" \
+			"assets/mk8900image/$template.img3"
+	fi
+
+	echo "==> $device done"
+	ls -l "out/$prefix".* | awk '{print "    " $5 " " $9}'
+done
